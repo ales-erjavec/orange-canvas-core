@@ -5,6 +5,7 @@ import pickle
 from AnyQt.QtCore import QSettings
 
 from orangecanvas import config
+from orangecanvas.utils.pickle import RestrictedUnpickler
 from ...scheme import Scheme, SchemeNode, SchemeLink, BaseSchemeAnnotation
 
 
@@ -26,22 +27,63 @@ class Pickler(pickle.Pickler):
             return None
 
 
-class Unpickler(pickle.Unpickler):
-    def __init__(self, file, scheme):
-        super().__init__(file)
+class RestrictedApplicationUnpickler(RestrictedUnpickler):
+    """A restricted unpickler for SWP (crash recovery) files.
+
+    Inherits from :class:`RestrictedUnpickler` and adds support for
+    application-specific persistent IDs (SchemeNode, SchemeLink, etc.)
+    while restricting unpickling to a safe whitelist of types.
+
+    Attributes
+    ----------
+    scheme : Scheme
+        The scheme to resolve persistent IDs against.
+    """
+    #: Types allowed for SWP file loading
+    EXTRA = [
+        # Undo command classes
+        "orangecanvas.document.commands:AddNodeCommand",
+        "orangecanvas.document.commands:RemoveNodeCommand",
+        "orangecanvas.document.commands:AddLinkCommand",
+        "orangecanvas.document.commands:RemoveLinkCommand",
+        "orangecanvas.document.commands:AddAnnotationCommand",
+        "orangecanvas.document.commands:RemoveAnnotationCommand",
+        "orangecanvas.document.commands:MoveNodeCommand",
+        "orangecanvas.document.commands:LinkMoveCommand",
+        "orangecanvas.document.commands:SetTitleCommand",
+        "orangecanvas.document.commands:TextChangeCommand",
+        "orangecanvas.document.commands:AnnotationGeometryChange",
+        "orangecanvas.document.commands:SetAttrCommand",
+        "orangecanvas.document.commands:SetWindowGroupPresets",
+        "orangecanvas.document.commands:SimpleUndoCommand",
+        # UndoCommand base class
+        "orangecanvas.document.commands:UndoCommand",
+        # Workflow classes
+        "orangecanvas.scheme.node:SchemeNode",
+        "orangecanvas.scheme.link:SchemeLink",
+        "orangecanvas.scheme.annotations:SchemeArrowAnnotation",
+        "orangecanvas.scheme.annotations:SchemeTextAnnotation",
+        "orangecanvas.registry.description:WidgetDescription",
+        "orangecanvas.registry.description:OutputSignal",
+        "orangecanvas.registry.description:InputSignal",
+    ]
+
+    def __init__(self, file, scheme, **kwargs):
+        self.EXTRA = RestrictedUnpickler.EXTRA + self.EXTRA
+        super().__init__(file, **kwargs)
         self.scheme = scheme
 
     def persistent_load(self, pid: str):
-        if pid == 'scheme':
+        if pid == "scheme":
             return self.scheme
-        elif pid.startswith('SchemeNode_'):
-            node_index = int(pid.split('_')[1])
+        elif pid.startswith("SchemeNode_"):
+            node_index = int(pid.split("_")[1])
             return self.scheme.nodes[node_index]
-        elif pid.startswith('SchemeLink_'):
-            link_index = int(pid.split('_')[1])
+        elif pid.startswith("SchemeLink_"):
+            link_index = int(pid.split("_")[1])
             return self.scheme.links[link_index]
-        elif pid.startswith('BaseSchemeAnnotation_'):
-            annotation_index = int(pid.split('_')[1])
+        elif pid.startswith("BaseSchemeAnnotation_"):
+            annotation_index = int(pid.split("_")[1])
             return self.scheme.annotations[annotation_index]
         else:
             raise pickle.UnpicklingError("Unsupported persistent object")
